@@ -1,0 +1,30 @@
+name: QA 16696
+on:
+  push:
+    branches: [probe/16696-win]
+permissions:
+  contents: read
+jobs:
+  timer:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false, path: probe }
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false, ref: 13d5daea7a0b6f1f700ca64f97a65e059fb2c09c, path: old }
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false, ref: 558a6fabc5cf433906cdb9ba974f0c748e0fdd83, path: new }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with: { bun-version: "1.5.0" }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24" }
+      - shell: pwsh
+        run: |
+          $f = "packages/omo-senpi/src/components/thread/thread-send-route-deadline.test.ts"
+          function T($d, $n) { Push-Location $d; $o = bun test --timeout 30000 $f 2>&1; $rc = $LASTEXITCODE; Pop-Location; $c = ($o | Select-String -Pattern "^\s*\d+ (pass|fail)" | ForEach-Object { "$_".Trim() }) -join " "; $w = ($o | Select-String -Pattern "^\(fail\)" | Select-Object -Unique | ForEach-Object { ("$_" -replace '^.*#when', '#when').Substring(0, 60) }) -join "; "; Write-Output "P96 $n rc=$rc $c $w" }
+          foreach ($d in "old", "new") { Push-Location $d; bun install --frozen-lockfile --ignore-scripts | Select-Object -Last 1; bun run build:senpi-plugin 2>&1 | Select-Object -Last 1; Pop-Location }
+          foreach ($i in 1, 2, 3) { T old "OLD test, normal, round $i"; T new "NEW test, normal, round $i" }
+          foreach ($d in "old", "new") { node probe/slow.mjs $d }
+          foreach ($i in 1, 2, 3) { T old "OLD test, machine stands still 3.5 s, round $i"; T new "NEW test, machine stands still 3.5 s, round $i" }
+          exit 0
