@@ -1,0 +1,16 @@
+name: QA start times
+on:
+  push:
+    branches: [probe/start-times]
+permissions: {}
+jobs:
+  starts:
+    strategy: { fail-fast: false, matrix: { os: [macos-latest, windows-latest] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24" }
+      - run: node starts.mjs
