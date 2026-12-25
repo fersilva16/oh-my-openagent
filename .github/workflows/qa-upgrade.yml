@@ -1,0 +1,45 @@
+name: get.omo.dev CI
+run-name: "one-time update check to 5.1.192"
+on:
+  push:
+    branches: [qa/check-5.1.192]
+permissions:
+  contents: read
+jobs:
+  update:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest, windows-2022]
+        user:
+          - "native 5.1.191 self 5.1.192"
+          - "native 5.1.184 self 5.1.192"
+        include:
+          - { os: ubuntu-latest, user: "oh-my-opencode 5.1.191 beta 5.1.192" }
+          - { os: macos-latest, user: "oh-my-opencode 5.1.191 beta 5.1.192" }
+          - { os: windows-latest, user: "oh-my-opencode 5.1.191 beta 5.1.192" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: qa-upgrade-check.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: The test's own red cases
+        shell: bash
+        run: node qa-upgrade-check.mjs --self-test
+      - name: Old version used, then updated
+        shell: bash
+        env:
+          OLD_CHANNEL: beta
+          UPGRADE_GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          node qa-upgrade-check.mjs ${{ matrix.user }} 2>&1 | tee "$RUNNER_TEMP/update.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "update-${{ strategy.job-index }}", path: "${{ runner.temp }}/update.txt", retention-days: 90 }

@@ -1,0 +1,89 @@
+name: get.omo.dev CI
+run-name: "one-time install check of the 5.1.192 beta"
+on:
+  push:
+    branches: [qa/check-5.1.192]
+permissions: {}
+env:
+  OMO_INSTALL_QA: "1"
+  OMO_DISABLE_TELEMETRY: "1"
+  DO_NOT_TRACK: "1"
+  OMO_INSTALL_ALLOW_SUDO: "1"
+  WANT: "5.1.192"
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Fresh install, empty home, every command with its output
+        shell: bash
+        run: |
+          set -uo pipefail
+          H="$(mktemp -d)"; N="$(dirname "$(readlink -f "$(command -v node)")"):$(dirname "$(command -v npm)")"; bad=0; mkdir -p "$H/tmp" "$H/run" "$H/a" "$H/b" "$H/gh"; cd "$H"
+          r() { echo; echo "\$ $*"; env -i HOME="$H" PATH="$N:/usr/bin:/bin" TMPDIR="$H/tmp" XDG_RUNTIME_DIR="$H/run" LANG=C.UTF-8 WANT="$WANT" npm_config_cache="$H/npm-cache" npm_config_update_notifier=false OMO_DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 bash -c "$*" 2>&1 | sed "s#$H#~#g"; rc=${PIPESTATUS[0]}; echo "[exit $rc]"; [ "$rc" = 0 ] || bad=1; }
+          record() {
+            echo "Fresh install of omo $WANT (beta) on Linux: empty home, env -i. Started $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            r 'uname -sm; node --version; npm --version'
+            r 'npm view oh-my-opencode dist-tags; npm view oh-my-openagent dist-tags'
+            r 'npm install --prefix a oh-my-opencode@beta --no-audit --no-fund'
+            r 'a/node_modules/.bin/oh-my-opencode --version | tee v; grep -q "$WANT" v'
+            r 'npm install --prefix b oh-my-openagent@beta --no-audit --no-fund'
+            r 'b/node_modules/.bin/oh-my-openagent --version | tee v; grep -q "$WANT" v'
+            r 'curl -fsSLo gh/omo-linux-x64 https://github.com/code-yeongyu/oh-my-openagent/releases/download/v$WANT/omo-linux-x64 && curl -fsSLo gh/SHA256SUMS https://github.com/code-yeongyu/oh-my-openagent/releases/download/v$WANT/SHA256SUMS'
+            r 'cd gh && sha256sum --ignore-missing -c SHA256SUMS'
+            r 'chmod +x gh/omo-linux-x64 && gh/omo-linux-x64 --version | tee v; grep -q "omo $WANT " v'
+            r 'curl -fsSL https://get.omo.dev/install.sh | bash -s -- beta'
+            r '.local/bin/omo --version | tee v; grep -q "omo $WANT " v'
+            echo; echo "Ended $(date -u +%Y-%m-%dT%H:%M:%SZ), result: $([ $bad = 0 ] && echo ALL PASSED || echo FAILED)"
+          }
+          record > "$RUNNER_TEMP/linux-install.txt"; cat "$RUNNER_TEMP/linux-install.txt"; echo "RESULT linux: $(tail -1 "$RUNNER_TEMP/linux-install.txt")"; [ "$bad" = 0 ]
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: linux-install-log, path: "${{ runner.temp }}/linux-install.txt", retention-days: 90 }
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - name: Public installer, beta, isolated home
+        run: |
+          set -euo pipefail
+          export HOME="$(mktemp -d)" SHELL=/bin/zsh
+          curl -fsSL https://get.omo.dev/install.sh | bash -s -- beta
+          v="$("$HOME/.local/bin/omo" --version)"; echo "RESULT macos installer: $v"
+          case "$v" in "omo $WANT "*) ;; *) exit 1;; esac
+      - name: npm beta, both packages
+        if: always()
+        run: |
+          set -euo pipefail
+          for p in oh-my-opencode oh-my-openagent; do
+            d="$(mktemp -d)"; npm install --prefix "$d" "$p@beta" --no-audit --no-fund
+            v="$("$d/node_modules/.bin/$p" --version | tail -1)"; echo "RESULT macos npm $p: $v"
+            case "$v" in *"$WANT"*) ;; *) exit 1;; esac
+          done
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Public installer, beta, isolated folder
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:OMO_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'omo-beta'
+          & ([scriptblock]::Create((Invoke-RestMethod https://get.omo.dev/install.ps1))) beta
+          $v = & (Join-Path $env:OMO_INSTALL_DIR 'omo.exe') --version
+          Write-Output "RESULT windows installer: $v"
+          if ("$v" -notlike "omo $env:WANT *") { throw "expected $env:WANT" }
+      - name: npm beta, both packages
+        if: always()
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($p in 'oh-my-opencode', 'oh-my-openagent') {
+            $d = Join-Path $env:RUNNER_TEMP "npm-$p"; New-Item -ItemType Directory $d | Out-Null
+            npm install --prefix $d "$p@beta" --no-audit --no-fund
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $v = & (Join-Path $d "node_modules/.bin/$p.cmd") --version | Select-Object -Last 1
+            Write-Output "RESULT windows npm $($p): $v"
+            if ("$v" -notlike "*$env:WANT*") { throw "expected $env:WANT" }
+          }
