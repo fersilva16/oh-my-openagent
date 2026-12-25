@@ -2,7 +2,7 @@ import { readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 
 const STATUS_KEY = "ulw-loop"
-const FRAME_INTERVAL_MS = 320
+const FRAME_INTERVAL_MS = 1200
 
 export const ULW_LOOP_FOOTER_FRAMES = ["• goal", "· goal"] as const
 
@@ -134,7 +134,7 @@ type GoalJsonCacheEntry = {
 // unchanged mtime+size is trusted only once it is older than this window (git's racily-clean rule).
 const RACY_MTIME_WINDOW_MS = 2_000
 
-// The footer ticks at 320ms; an idle goal file costs one stat per tick and is parsed only when its bytes change.
+// The footer ticks at 1200ms; an idle goal file costs one stat per tick and is parsed only when its bytes change.
 export function createGoalJsonCache(): GoalJsonCache {
   const entries = new Map<string, GoalJsonCacheEntry>()
   return {
