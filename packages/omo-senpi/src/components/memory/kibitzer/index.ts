@@ -1,7 +1,7 @@
 // The resident Kibitzer composition: ONE sidecar per bound main session, fed by the parent's hooks.
 //
 // A hook handler is the only moment the host ctx is alive, so everything the sidecar will ever need
-// from it is read synchronously right there: the branch snapshot (`sessionManager.getBranch()`, which
+// from it is read (and awaited) right there: the branch snapshot (`sessionManager.getBranch()`, which
 // is both the event cursor and what `session_entries` pages), the model registry the child threads
 // into its own session, and the hook payload itself. The event goes into the session's bounded
 // stream at once; only the candidate collection (a git read of the memory corpus) runs detached,
@@ -15,6 +15,7 @@
 // hook of a bound session whose `memory.recall.enabled` is on; that switch is the only way to keep
 // it from existing.
 
+import { describe } from "./describe-error"
 import {
   GitMemoryRepo,
   PendingNudges,
@@ -89,10 +90,12 @@ export { kibitzerSidecarSessionDir } from "./observe"
 
 /** What a hook reads off the live ctx for the sidecar to use later, once the ctx is gone. */
 interface CapturedSession {
-  /** The newest branch snapshot, refreshed synchronously at every hook; `session_entries` pages it. */
+  /** The newest branch snapshot, refreshed inside every hook; `session_entries` pages it. */
   branch: readonly unknown[]
   /** The newest registry the hooks saw; the child starter reads it when a child starts. */
   registry: ChildModelRegistry | undefined
+  /** The parent session's project-trust decision, captured from the live hook ctx. */
+  projectTrusted: boolean | undefined
 }
 
 interface SessionSidecar {
@@ -159,7 +162,7 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
     settings: KibitzerSidecarSettings,
   ): SessionSidecar {
     const cwd = options.cwd()
-    const captured: CapturedSession = { branch: [], registry: undefined }
+    const captured: CapturedSession = { branch: [], registry: undefined, projectTrusted: undefined }
     const repo = new GitMemoryRepo({ dir: context.identityPaths.repo, agentId: context.identity })
     const startChild = createKibitzerSidecarChildStarter({
       cwd,
@@ -168,6 +171,7 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
       category: settings.category,
       loadConfig: () => options.loadConfig({ cwd: options.cwd() }).config,
       modelRegistry: () => captured.registry,
+      projectTrusted: () => captured.projectTrusted,
       ...(logger === undefined ? {} : { logger }),
       ...options.childStarter,
     })
@@ -209,16 +213,36 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
     return { sessionId, context, sidecar, captured }
   }
 
-  // ---- the hook sink: synchronous capture, detached offer ----------------------------------
+  // ---- the hook sink: awaited capture, detached offer --------------------------------------
 
-  function capture(kind: HookKind, payload: unknown, eventCtx: unknown): void {
-    const snapshot = options.recall.snapshotSession(eventCtx)
+  // A capture awaits its branch read, so two hooks of one session could otherwise land out of order; each
+  // session's captures run one after another, in dispatch order, while every handler awaits its own.
+  const sinkTails = new Map<string, Promise<void>>()
+  function inOrder(eventCtx: unknown, step: () => Promise<void>): Promise<void> {
+    const sessionId = sessionIdFrom(eventCtx)
+    if (sessionId === undefined) return step()
+    const run = (sinkTails.get(sessionId) ?? Promise.resolve()).then(step)
+    const tail = run.then(
+      () => {},
+      () => {},
+    )
+    sinkTails.set(sessionId, tail)
+    void tail.then(() => {
+      if (sinkTails.get(sessionId) === tail) sinkTails.delete(sessionId)
+    })
+    return run
+  }
+
+  async function capture(kind: HookKind, payload: unknown, eventCtx: unknown): Promise<void> {
+    const registry = resolveMemoryModelRegistry(eventCtx)
+    const projectTrusted = readProjectTrusted(eventCtx)
+    const snapshot = await options.recall.snapshotSession(eventCtx)
     if (snapshot === undefined) return
     const record = sidecarFor(snapshot.id)
     if (record === undefined) return
     record.captured.branch = snapshot.entries
-    const registry = resolveMemoryModelRegistry(eventCtx)
     if (registry !== undefined) record.captured.registry = registry
+    if (projectTrusted !== undefined) record.captured.projectTrusted = projectTrusted
     let extraTexts: readonly string[]
     switch (kind) {
       case "prompt":
@@ -255,8 +279,8 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
     sharedKibitzerTelemetryObservers().notify(kibitzerOfferSignal(record.sessionId, result))
   }
 
-  function onSettled(eventCtx: unknown): void {
-    const snapshot = options.recall.snapshotSession(eventCtx)
+  async function onSettled(eventCtx: unknown): Promise<void> {
+    const snapshot = await options.recall.snapshotSession(eventCtx)
     if (snapshot === undefined) return
     const record = sidecars.get(snapshot.id)
     if (record !== undefined) record.captured.branch = snapshot.entries
@@ -268,12 +292,26 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
       registerKibitzerHooks(pi, {
         env: options.env,
         sink: {
-          onPrompt: (payload, eventCtx) => capture("prompt", payload, eventCtx),
-          onToolCall: (payload, eventCtx) => capture("tool_call", payload, eventCtx),
-          onToolResult: (payload, eventCtx) => capture("tool_result", payload, eventCtx),
-          onSettled,
+          onPrompt: (payload, eventCtx) => inOrder(eventCtx, () => capture("prompt", payload, eventCtx)),
+          onToolCall: (payload, eventCtx) => inOrder(eventCtx, () => capture("tool_call", payload, eventCtx)),
+          onToolResult: (payload, eventCtx) => inOrder(eventCtx, () => capture("tool_result", payload, eventCtx)),
+          onSettled: (eventCtx) => inOrder(eventCtx, () => onSettled(eventCtx)),
         },
-        delivery,
+        // The hook does not await delivery (#13074); whenIdle still waits for it.
+        delivery: {
+          ...delivery,
+          onToolResult: (sessionId, context, eventCtx) => {
+            const pending = delivery.onToolResult(sessionId, context, eventCtx)
+            const settled: Promise<void> = pending
+              .then(
+                () => {},
+                () => {},
+              )
+              .finally(() => inFlight.delete(settled))
+            inFlight.add(settled)
+            return pending
+          },
+        },
         resolveContext: options.resolveContext,
         resolveSessionId: sessionIdFrom,
         ...(logger === undefined ? {} : { logger }),
@@ -314,10 +352,12 @@ function isToolCallPayload(
   return isRecord(value) && typeof value.toolName === "string" && isRecord(value.input)
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
+function readProjectTrusted(eventCtx: unknown): boolean | undefined {
+  if (!isRecord(eventCtx) || typeof eventCtx["isProjectTrusted"] !== "function") return undefined
+  const trusted: unknown = Reflect.apply(eventCtx["isProjectTrusted"], eventCtx, [])
+  return typeof trusted === "boolean" ? trusted : undefined
 }
 
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
 }

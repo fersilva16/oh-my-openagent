@@ -1,6 +1,6 @@
 import { isPlainRecord } from "./codex-cache-fs"
 import { lstat, readFile, readdir, rm, rmdir } from "node:fs/promises"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { isAbsolute, join, relative, resolve } from "node:path"
 import { removeManagedCodexBins } from "./codex-cleanup-bins"
 import { cleanupCodexConfig, MANAGED_CODEX_AGENT_NAMES } from "./codex-cleanup-config"
@@ -10,6 +10,7 @@ import { readInstalledCodexBinDir } from "./codex-installed-bin-dir"
 import { repairProjectLocalCodexArtifactsBestEffort } from "./codex-project-local-cleanup-best-effort"
 import type { SkippedCleanupPath } from "./codex-cleanup-safety"
 import type { ProjectLocalCodexCleanupResult } from "./codex-project-local-cleanup"
+import { cleanLegacyClaudeInstall } from "./legacy-claude-install"
 
 const INSTALLED_AGENTS_MANIFEST = ".installed-agents.json"
 
@@ -33,11 +34,12 @@ export interface CodexCleanupResult {
   readonly skippedAgentLinks: readonly string[]
   readonly removedBinLinks: readonly string[]
   readonly projectCleanup: ProjectLocalCodexCleanupResult
+  readonly legacyClaudeNotices: readonly string[]
 }
 
 export async function cleanupCodexLight(input: CodexCleanupOptions = {}): Promise<CodexCleanupResult> {
   const env = input.env ?? process.env
-  const codexHome = resolve(input.codexHome ?? env.CODEX_HOME ?? join(homedir(), ".codex"))
+  const codexHome = resolve(input.codexHome ?? env.CODEX_HOME ?? join(userHomeDir(), ".codex"))
   const configPath = join(codexHome, "config.toml")
 
   // Read before anything is removed: this record lives inside the managed trees that the
@@ -96,6 +98,7 @@ export async function cleanupCodexLight(input: CodexCleanupOptions = {}): Promis
     skippedAgentLinks: agentCleanup.skipped,
     removedBinLinks,
     projectCleanup,
+    legacyClaudeNotices: await cleanLegacyClaudeInstall(codexHome, env),
   }
 }
 

@@ -1,8 +1,8 @@
 import type { ToolDefinition } from "@code-yeongyu/senpi"
 import type { OmoConfig, OmoTaskSettings } from "@oh-my-opencode/omo-config-core"
 import {
-  createHostGenerationView,
-  createTaskLifecycle,
+  composeHostTaskLifecycle,
+  type DestructionPort,
   type LifecycleDeps,
   type TaskLifecycle,
   type TaskRecordStore,
@@ -17,7 +17,11 @@ import type { TaskRuntimeContext } from "./runtime-context"
 
 export interface EngineHostWiringInput {
   readonly pi: SenpiExtensionAPI
-  readonly omoConfig: OmoConfig
+  // The live user config, the same getter the planner seam reads, so a revival's current generation
+  // and a child's exclude_models describe the map new plans resolve against.
+  readonly getOmoConfig: () => OmoConfig
+  // task.allowedProviders read at each provider request a runner's child sends (omo#10378).
+  readonly allowedProviders: () => readonly string[] | undefined
   readonly settings: OmoTaskSettings
   readonly runtime: TaskRuntimeContext
   readonly sharedParentTools: () => readonly ToolDefinition[]
@@ -32,6 +36,7 @@ export interface EngineHostWiringInput {
 export interface EngineHostWiring {
   readonly host: EngineHostRuntime
   readonly lifecycle: TaskLifecycle
+  readonly destruction: DestructionPort
   readonly resolveInheritedExtensions: () => Promise<readonly string[]>
   readonly runnerContext: RunnerBuildContext
 }
@@ -43,20 +48,19 @@ export interface EngineHostWiring {
  * host runtime, so a revival ensure and a spawn ensure hit the same cache and the same notice list.
  */
 export function composeEngineHostWiring(input: EngineHostWiringInput): EngineHostWiring {
-  const { pi, omoConfig, settings, runtime, baseStore, generations } = input
+  const { pi, getOmoConfig, settings, runtime, baseStore, generations } = input
   const host = input.host ?? createEngineHostRuntime(settings, runtime, pi, { storeDir: baseStore.stateDir })
-  const lifecycle = createTaskLifecycle({
+  const { lifecycle, destruction } = composeHostTaskLifecycle({
     ...input.lifecycle,
     config: settings,
     hostEndpoint: host.hostEndpoint,
-    // A cancel reads the daemon state of the generation a record names (omo#11765).
-    ...(host.agentDir === undefined ? {} : { hostGenerationView: createHostGenerationView(host.agentDir) }),
+    ...(host.agentDir === undefined ? {} : { agentDir: host.agentDir }),
     revivePolicy: {
       currentGeneration: () => {
         const modelRegistry = runtime.modelRegistry()
         return modelRegistry === undefined
           ? generations.current()?.generation
-          : generations.observe({ omoConfig, registry: modelRegistry }).generation
+          : generations.observe({ omoConfig: getOmoConfig(), registry: modelRegistry }).generation
       },
       warn: (warning) => {
         baseStore.appendEvent(warning.task_id, { type: "config_generation_mismatch", payload: warning })
@@ -84,7 +88,8 @@ export function composeEngineHostWiring(input: EngineHostWiringInput): EngineHos
     onHostWarning: host.notices.add,
     hostRouting,
     ...parentLink,
-    ...(input.omoConfig.exclude_models === undefined ? {} : { excludeModels: input.omoConfig.exclude_models }),
+    excludeModels: () => getOmoConfig().exclude_models,
+    allowedProviders: input.allowedProviders,
   }
   // One resolver for the whole session, so an ordinary spawn, a revival, a team member and a
   // workpool worker all inherit the SAME package-aware extension list (#8492).
@@ -92,6 +97,7 @@ export function composeEngineHostWiring(input: EngineHostWiringInput): EngineHos
   return {
     host,
     lifecycle,
+    destruction,
     resolveInheritedExtensions,
     runnerContext: { ...baseRunnerContext, resolveInheritedExtensions },
   }

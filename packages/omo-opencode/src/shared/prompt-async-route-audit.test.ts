@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync } from "node:fs"
 import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import * as ts from "typescript/unstable/ast"
+import * as ts from "typescript/ast"
 import { TypeScriptSourceParser } from "./typescript-native-source-parser"
 
 // This audit parses the whole production source set through the TypeScript native API, which needs
@@ -51,6 +51,10 @@ const RAW_PROMPT_ALLOWLIST = new Map<string, string>([
   [
     path.join(WORKSPACE_ROOT, "packages", "senpi-task", "src", "runners", "in-process", "child-handle.ts"),
     "drives a senpi CHILD AgentSession.prompt for spawned subagent turns; senpi-task cannot reach OpenCode session APIs (opencode-coupling audit) so the main-session injection invariant does not apply",
+  ],
+  [
+    path.join(WORKSPACE_ROOT, "packages", "omo-senpi", "src", "extension", "hand-browser-placement.test-fixture.ts"),
+    "child-process test fixture run only by hand-browser-placement.test.ts; prompts an engine Agent wired to an in-process hand and never reaches an OpenCode session, so the main-session injection invariant does not apply",
   ],
 ])
 
