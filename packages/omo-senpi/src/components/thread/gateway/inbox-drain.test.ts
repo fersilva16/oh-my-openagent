@@ -328,7 +328,7 @@ describe("session inbox drain through the control endpoint registrant", () => {
     expect(b.runtime.enqueueCalls.map((call) => call.lane)).toEqual(["start", "steer", "steer"])
     expect(tokensOnDisk(w.sessionPath)).toEqual(ids)
     expect(await Promise.all(ids.map((id) => stateOf(w.senderStore, id)))).toEqual(["applied", "applied", "applied"])
-    expect(b.control.persisted).toBe(1)
+    expect(b.control.persisted).toBe(0)
   })
 
   test("#given an idle terminal #when one delivery arrives #then the wake round-trip starts it and the emitted edge alone makes it applied", async () => {
@@ -701,7 +701,7 @@ describe("session inbox drain through the control endpoint registrant", () => {
     const after = await b.control.wake("command", ["nothing"])
     expect({ again, persisted: b.control.persisted, after }).toEqual({
       again: { status: "already_registered" },
-      persisted: 1,
+      persisted: 0,
       after: { admitted: [] },
     })
   })

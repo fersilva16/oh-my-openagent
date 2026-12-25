@@ -386,7 +386,7 @@ describe("thread component control endpoint registration", () => {
     }
   })
 
-  test("#given an engine with pi.session #when session_start fires #then the header is persisted before the endpoint registers on this session's inbox, and shutdown disposes it", async () => {
+  test("#given an engine with pi.session #when session_start fires #then the endpoint registers on this session's inbox without writing the session file, and shutdown disposes it", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "thr-component-"))
     try {
       const calls: string[] = []
@@ -428,7 +428,7 @@ describe("thread component control endpoint registration", () => {
       await f.dispatch("session_start", ctx)
       await f.dispatch("session_shutdown", ctx)
       await disposal
-      expect(calls).toEqual(["persistHeaderNow", "registerControlEndpoint", "dispose"])
+      expect(calls).toEqual(["registerControlEndpoint", "dispose"])
       expect(registered?.inboxDir).toBe(gatewayInboxDirectory(agentDir, "dur-1"))
     } finally {
       rmSync(agentDir, { recursive: true, force: true })
@@ -828,7 +828,7 @@ describe("thread component startup and shutdown touch no store they do not need"
         incarnation,
         warnings,
       }).toEqual({
-        calls: ["persistHeaderNow", "registerControlEndpoint"],
+        calls: ["registerControlEndpoint"],
         database: false,
         inbox: false,
         incarnation: null,

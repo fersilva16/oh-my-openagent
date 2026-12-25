@@ -203,13 +203,6 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
     if (active?.durableId === session.durableId) return { status: "already_registered" }
     await release()
     const control = options.control
-    try {
-      await control.persistHeaderNow()
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
-      log(`thread gateway: the session header could not be persisted, so the session is not registered: ${reason}`)
-      return { status: "failed", reason }
-    }
     const agentDir = options.agentDir()
     // Creating the store opens nothing; its file is opened by its first operation, below.
     store ??= createGatewayStore({
