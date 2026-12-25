@@ -108,8 +108,6 @@ describe("omo-senpi ulw-loop footer real filesystem plan lookup", () => {
         eventContext(scenario.cwd, sessionId, scenario.ui),
       )
       scenario.timers.fire()
-      scenario.timers.fire()
-      scenario.timers.fire()
 
       expect(footerFrames(scenario.ui)).toEqual(ULW_LOOP_FOOTER_FRAMES)
     } finally {

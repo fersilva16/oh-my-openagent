@@ -70,10 +70,6 @@ async function registerFooterScenario(input: {
   return pi
 }
 
-function visibleFrame(text: string | undefined): string | undefined {
-  return text?.replaceAll("\u2800", "")
-}
-
 async function defaultFooterScenario(sessionId: string, outputs = [activeStatus(), activeStatus()]) {
   const root = mkdtempSync(join(tmpdir(), "omo-senpi-footer-"))
   const cwd = join(root, "project")
@@ -115,23 +111,16 @@ function writeGoal(path: string, status: "active" | "complete"): void {
 }
 
 describe("omo-senpi ulw-loop footer status", () => {
-  it("reads the project goal store and publishes all four animation frames", async () => {
+  it("reads the project goal store and publishes both animation frames", async () => {
     const scenario = await defaultFooterScenario("session-project-store")
     try {
       writeGoal(scenario.goalPath, "active")
 
       await scenario.pi.dispatch("session_start", { type: "session_start" }, scenario.context)
       scenario.timers.fire()
-      scenario.timers.fire()
-      scenario.timers.fire()
 
       const frames = scenario.ui.calls.filter((call) => call.key === "ulw-loop").map((call) => call.text)
-      expect(frames.map(visibleFrame)).toEqual([
-        "⚡ ultraworking",
-        "⚡ ultraworking.",
-        "⚡ ultraworking..",
-        "⚡ ultraworking...",
-      ])
+      expect(frames).toEqual(["• goal", "· goal"])
       expect(scenario.timers.activeCount()).toBe(1)
     } finally {
       scenario.cleanup()
@@ -161,7 +150,7 @@ describe("omo-senpi ulw-loop footer status", () => {
     }
   })
 
-  it("publishes animated ultraworking status only when goal and ulw-loop are active", async () => {
+  it("publishes the animated goal status only when goal and ulw-loop are active", async () => {
     const timers = fakeTimers()
     const ui = recordingUi()
     const pi = await registerFooterScenario({
@@ -172,16 +161,9 @@ describe("omo-senpi ulw-loop footer status", () => {
 
     await pi.dispatch("session_start", { type: "session_start" }, sessionEventCtx("/repo", { ui }))
     timers.fire()
-    timers.fire()
-    timers.fire()
 
     const frames = ui.calls.filter((call) => call.key === "ulw-loop").map((call) => call.text)
-    expect(frames.map(visibleFrame)).toEqual([
-      "⚡ ultraworking",
-      "⚡ ultraworking.",
-      "⚡ ultraworking..",
-      "⚡ ultraworking...",
-    ])
+    expect(frames).toEqual(["• goal", "· goal"])
     expect(new Set(frames.map((frame) => frame?.length)).size).toBe(1)
     expect(timers.activeCount()).toBe(1)
   })
@@ -278,7 +260,7 @@ describe("omo-senpi ulw-loop footer status", () => {
     )
     expect(pi.messages).toHaveLength(1)
     expect(pi.messages[0]?.message["customType"]).toBe("omo-senpi:ulw-continuation")
-    expect(ui.calls.some((call) => call.key === "ulw-loop" && visibleFrame(call.text) === "⚡ ultraworking")).toBe(true)
+    expect(ui.calls.some((call) => call.key === "ulw-loop" && call.text === "• goal")).toBe(true)
 
     const headlessTimers = fakeTimers()
     const headlessPi = await registerFooterScenario({

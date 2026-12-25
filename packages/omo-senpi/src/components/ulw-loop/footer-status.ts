@@ -3,14 +3,8 @@ import { join } from "node:path"
 
 const STATUS_KEY = "ulw-loop"
 const FRAME_INTERVAL_MS = 320
-const BRAILLE_BLANK = "\u2800"
 
-export const ULW_LOOP_FOOTER_FRAMES = [
-  `⚡ ultraworking${BRAILLE_BLANK.repeat(3)}`,
-  `⚡ ultraworking.${BRAILLE_BLANK.repeat(2)}`,
-  `⚡ ultraworking..${BRAILLE_BLANK}`,
-  "⚡ ultraworking...",
-] as const
+export const ULW_LOOP_FOOTER_FRAMES = ["• goal", "· goal"] as const
 
 type TimerHandle = ReturnType<typeof setInterval> | number
 
