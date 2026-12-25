@@ -1,3 +1,6 @@
+This is a modified copy of OmO, built from the branch `limi` of
+https://github.com/nalum-void/oh-my-openagent. It is not a release by the authors of OmO.
+
 omo-senpi LSP adapter notice
 
 The Senpi LSP descriptor, schema, renderer, path extraction, post-edit wiring, and migration-warning helpers include code adapted from pi-lsp-client / oh-my-pi by Yeongyu Kim.
