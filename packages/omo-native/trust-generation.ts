@@ -1,7 +1,8 @@
 import { createHash, randomUUID, X509Certificate } from "node:crypto"
 import { constants, unlinkSync } from "node:fs"
 import * as fs from "node:fs/promises"
-import { homedir, tmpdir, uptime } from "node:os"
+import { tmpdir, uptime } from "node:os"
+import { OMO_HOME_ENV, omoHomeDir, userHomeDir } from "../utils/src/home-directory"
 import { basename, dirname, join, resolve } from "node:path"
 import type { EngineTrustMarker } from "@code-yeongyu/senpi/engine-trust"
 import type { TrustDiagnosticEntry } from "./trust-diagnostics"
@@ -17,16 +18,34 @@ const bootAtMs = Date.now() - uptime() * 1000
 
 export class TrustStorageError extends Error {
   constructor(
-    readonly code: "trust-user-extras-unrecoverable" | "trust-path-unrepresentable" | "trust-userns-unattested",
+    readonly code:
+      | "trust-user-extras-unrecoverable"
+      | "trust-path-unrepresentable"
+      | "trust-userns-unattested"
+      | "trust-tmpdir-unsafe",
+    /** For `trust-tmpdir-unsafe`: the first unsafe directory and what is wrong with it. */
+    readonly unsafe?: UnsafeTrustAncestor,
   ) {
     super(code)
   }
 }
 
+/** An ancestor that fails the check: what is wrong with it, for a message a person or an agent can act on. */
+export class UnsafeTrustAncestor extends Error {
+  constructor(
+    readonly path: string,
+    readonly problem:
+      "group-writable" | "world-writable" | "owned by another user" | "a symbolic link or not a directory",
+  ) {
+    super(problem === "a symbolic link or not a directory" ? "unsafe trust directory" : "unsafe trust ancestor")
+  }
+}
+
 export function trustDirectory(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string {
+  if (env[OMO_HOME_ENV]?.trim()) return join(omoHomeDir(env), "engine-trust")
   return platform === "win32"
-    ? join(env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "omo", "engine-trust")
-    : join(homedir(), ".omo", "engine-trust")
+    ? join(env.LOCALAPPDATA ?? join(userHomeDir(), "AppData", "Local"), "omo", "engine-trust")
+    : join(omoHomeDir(env), "engine-trust")
 }
 
 const digest = (bytes: string | Uint8Array): string => createHash("sha256").update(bytes).digest("hex")
@@ -98,6 +117,16 @@ export function judgeAncestor(
   return "unsafe-ancestor"
 }
 
+/**
+ * The problem named for a refused ancestor. The write bits are named only when they are what refused it: a sticky
+ * writable directory is accepted for its write bits and refused for its owner, so naming it world/group-writable
+ * would print a remedy (`chmod go-w`) that is not the problem and that a non-owner cannot run.
+ */
+export function unsafeAncestorProblem(mode: number): UnsafeTrustAncestor["problem"] {
+  if ((mode & 0o022) === 0 || (mode & 0o1000) !== 0) return "owned by another user"
+  return (mode & 0o002) !== 0 ? "world-writable" : "group-writable"
+}
+
 /** Ancestors may be system-owned (/home, /tmp); none may redirect through a link. */
 async function ancestors(path: string): Promise<void> {
   let current = resolve(path)
@@ -118,8 +147,10 @@ async function ancestors(path: string): Promise<void> {
       process.getuid?.(),
       process.platform,
     )
-    if (verdict === "unsafe-directory") throw new Error("unsafe trust directory")
-    if (verdict === "unsafe-ancestor") throw new Error("unsafe trust ancestor")
+    if (verdict === "unsafe-directory") throw new UnsafeTrustAncestor(current, "a symbolic link or not a directory")
+    if (verdict === "unsafe-ancestor") {
+      throw new UnsafeTrustAncestor(current, unsafeAncestorProblem(Number(stat.mode)))
+    }
     if (verdict === "unattested") throw new TrustStorageError("trust-userns-unattested")
     const parent = dirname(current)
     if (parent === current) return
@@ -150,10 +181,17 @@ async function createPrivateDirectory(path: string): Promise<void> {
 
 export async function temporaryTrustDirectory(platform: NodeJS.Platform): Promise<string> {
   const directory = await fs.mkdtemp(join(await fs.realpath(tmpdir()), "omo-engine-trust-"))
-  await fs.chmod(directory, 0o700)
-  await privateDirectory(directory)
-  if (directory.includes(platform === "win32" ? ";" : ":")) throw new TrustStorageError("trust-path-unrepresentable")
-  return directory
+  try {
+    await fs.chmod(directory, 0o700)
+    await privateDirectory(directory)
+    if (directory.includes(platform === "win32" ? ";" : ":")) throw new TrustStorageError("trust-path-unrepresentable")
+    return directory
+  } catch (error) {
+    // Until the caller takes ownership, a rejected fallback should still be empty.
+    await fs.rmdir(directory).catch(() => {})
+    if (error instanceof UnsafeTrustAncestor) throw new TrustStorageError("trust-tmpdir-unsafe", error)
+    throw error
+  }
 }
 
 export async function prepareTrustDirectory(requested: string, platform: NodeJS.Platform) {
@@ -166,9 +204,11 @@ export async function prepareTrustDirectory(requested: string, platform: NodeJS.
     directory = await temporaryTrustDirectory(platform)
     codes.push({ code: "trust-dir-unsafe" })
   }
-  if (directory === requested && platform === "linux") {
+  if (directory === requested && (platform === "linux" || platform === "darwin")) {
     try {
-      await fs.access(requested, constants.W_OK)
+      // A Seatbelt profile refuses the create, not reliably the access check, so macOS tries one (#17681).
+      if (platform === "darwin") await fs.rmdir(await fs.mkdtemp(join(requested, ".write-probe-")))
+      else await fs.access(requested, constants.W_OK)
     } catch {
       directory = await temporaryTrustDirectory(platform)
       codes.push({ code: "trust-dir-readonly" })
@@ -249,6 +289,9 @@ export async function recoverUserExtras(
   loaded: () => readonly string[],
   knownGeneration = false,
 ) {
+  // Only the empty generation is addressed without a native extra path. If its loaded set
+  // mismatched, those unexpected roots are not user input for the next generation.
+  if (incoming === undefined && knownGeneration) return { certificates: [], recognized: true }
   if (incoming === undefined) return { certificates: [...loaded()], recognized: false }
   let prefix: string
   try {

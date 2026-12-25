@@ -33,10 +33,17 @@ import {
   initialComputerState,
   skillStatusLine,
   toolActivatedNames,
+  hostLifecycleSource,
+  type ComputerLifecycleSource,
   wireComputerControlEvents,
 } from "./registration-support"
 import { createComputerUseTelemetry } from "./telemetry"
 import { wireComputerPermissionEvents } from "./permission-events"
+import {
+  getComputerEvalBindingHost,
+  registerComputerEvalBinding,
+  type ComputerEvalAdmissionProvider,
+} from "./eval-binding"
 
 type ComputerExecute = ComputerUseRuntime["computerTool"]["execute"]
 type ComputerActionsExecute = ComputerUseRuntime["computerActionsTool"]["execute"]
@@ -57,6 +64,8 @@ interface CommandContext extends ComputerHostContext {
 }
 
 export interface ComputerUseComponentOptions {
+  /** Selects the consent-gated cell binding registration; the default is the production tool registration. */
+  readonly registrationMode?: "tool" | "eval-binding"
   readonly platform?: string
   /** Environment for reading `disabled_skills`; defaults to `process.env`. */
   readonly env?: Record<string, string | undefined>
@@ -66,6 +75,10 @@ export interface ComputerUseComponentOptions {
   readonly telemetryObservers?: ComputerUseTelemetryObservers
   /** Imports the implementation entry; the default is `#omo-computer-use-runtime`, on first use only. */
   readonly loadRuntime?: () => Promise<ComputerUseRuntimeModule>
+  /** OmO-owned host admission for eval bindings; never inferred from the upstream Senpi `pi`. */
+  readonly evalAdmission?: ComputerEvalAdmissionProvider
+  /** Run end and close of the session holding the grant; a hand of a split session passes its scope's source. */
+  readonly lifecycle?: (pi: SenpiExtensionAPI) => ComputerLifecycleSource
 }
 
 function hostApi(pi: SenpiExtensionAPI): ComputerHostApi | undefined {
@@ -114,10 +127,17 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
     register(pi: SenpiExtensionAPI, ctx: ComponentContext): void {
       const reportPermission = wireComputerPermissionEvents(pi, options.env ?? process.env, ctx.logger)
       const api = hostApi(pi)
+      const evalHost = options.registrationMode === "eval-binding" ? getComputerEvalBindingHost(pi) : undefined
       const availability = ((): { host: ComputerHostApi; settings: ComputerSettings } | ComputerUnavailableReason => {
         if (!isSupportedHost(platform)) return "unsupported_host"
         if (api === undefined) {
           ctx.logger.warn("computer-use skipped: host lacks getActiveTools/setActiveTools/executeTool", {
+            component: COMPUTER_USE_COMPONENT_NAME,
+          })
+          return "host_api_missing"
+        }
+        if (options.registrationMode === "eval-binding" && evalHost === undefined) {
+          ctx.logger.warn("computer-use skipped: host lacks eval binding API", {
             component: COMPUTER_USE_COMPONENT_NAME,
           })
           return "host_api_missing"
@@ -136,6 +156,8 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
       const available = typeof availability === "string" ? undefined : availability
 
       const state = initialComputerState()
+      let bindingEnabled = true
+      let bindingContext: ComputerHostContext | undefined
       const runtime =
         available === undefined
           ? undefined
@@ -151,7 +173,7 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
                   telemetry.engineError(state.telemetryContext, code, state.backend)
               },
             })
-      wireComputerControlEvents(pi, runtime)
+      wireComputerControlEvents((options.lifecycle ?? hostLifecycleSource)(pi), runtime)
 
       pi.registerCommand("computer", {
         description: "Computer use (experimental): on, off, status, stop, or resume (stop and resume are user-only)",
@@ -168,6 +190,8 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
           }
           if (available === undefined || runtime === undefined) return
           const command = args.trim().toLowerCase() || "status"
+          if (command === "on") bindingEnabled = true
+          if (command === "off") bindingEnabled = false
           state.telemetryContext = commandCtx
           try {
             const { handle, service, describeEngineSource, describeEnginePermissions } = await runtime.load()
@@ -213,27 +237,43 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
       })
 
       if (available === undefined || runtime === undefined) return
-      pi.registerTool({
-        ...computerToolDefinition,
-        async execute(...args: Parameters<ComputerExecute>): ReturnType<ComputerExecute> {
-          return (await runtime.load()).computerTool.execute(...args)
-        },
-        permissionParser: (input: Record<string, unknown>, cwd: string) =>
-          computerPermissionParser(COMPUTER_TOOL_NAME, input, cwd),
-      })
-      if (available.settings.cuaAdapter) {
+      if (options.registrationMode === "eval-binding") {
+        if (evalHost === undefined) return
+        registerComputerEvalBinding(
+          evalHost,
+          runtime,
+          () => bindingContext,
+          () => bindingEnabled,
+          options.evalAdmission,
+        )
+      } else {
         pi.registerTool({
-          ...computerActionsToolDefinition,
-          async execute(...args: Parameters<ComputerActionsExecute>): ReturnType<ComputerActionsExecute> {
-            return (await runtime.load()).computerActionsTool.execute(...args)
+          ...computerToolDefinition,
+          async execute(...args: Parameters<ComputerExecute>): ReturnType<ComputerExecute> {
+            return (await runtime.load()).computerTool.execute(...args)
           },
           permissionParser: (input: Record<string, unknown>, cwd: string) =>
-            computerActionsPermissionParser(COMPUTER_ACTIONS_TOOL_NAME, input, cwd),
+            computerPermissionParser(COMPUTER_TOOL_NAME, input, cwd),
         })
+        if (available.settings.cuaAdapter) {
+          pi.registerTool({
+            ...computerActionsToolDefinition,
+            async execute(...args: Parameters<ComputerActionsExecute>): ReturnType<ComputerActionsExecute> {
+              return (await runtime.load()).computerActionsTool.execute(...args)
+            },
+            permissionParser: (input: Record<string, unknown>, cwd: string) =>
+              computerActionsPermissionParser(COMPUTER_ACTIONS_TOOL_NAME, input, cwd),
+          })
+        }
       }
 
       pi.on("session_start", (_payload, eventCtx) => {
+        bindingEnabled = true
         state.telemetryContext = eventCtx
+        bindingContext = eventCtx as ComputerHostContext
+      })
+      pi.on("session_shutdown", () => {
+        bindingContext = undefined
       })
       pi.on("resources_discover", (payload: unknown) => {
         state.skill = resolveContributedSkill({
@@ -275,11 +315,6 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
       })
       pi.on("message_end", (payload, eventCtx) => {
         telemetry.permissionTierDenied(payload, state.telemetryContext ?? eventCtx, state.backend)
-      })
-      pi.on("session_shutdown", async () => {
-        // A runtime that never loaded has no engine session to end.
-        const started = runtime.started()
-        if (started !== undefined) await (await started).handle.close()
       })
     },
   }

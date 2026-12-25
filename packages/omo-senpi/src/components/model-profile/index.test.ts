@@ -23,7 +23,7 @@ import { testTempDir } from "../../../test-support/temp-dir"
 type FakeModel = { readonly provider: string; readonly id: string }
 
 const FABLE: FakeModel = { provider: "anthropic", id: "claude-fable-5-1" }
-const OPUS: FakeModel = { provider: "anthropic", id: "claude-opus-5-5" }
+const OPUS: FakeModel = { provider: "anthropic", id: "claude-opus-5-6" }
 const KIMI: FakeModel = { provider: "moonshotai", id: "kimi-k3.1-pro" }
 const GLM: FakeModel = { provider: "zai", id: "glm-5.3" }
 const SOL: FakeModel = { provider: "github-copilot", id: "gpt-6-sol" }
@@ -31,12 +31,13 @@ const SOL_56_COPILOT: FakeModel = { provider: "github-copilot", id: "gpt-5.6-sol
 const SOL_61: FakeModel = { provider: "chatgpt-subscription", id: "gpt-6.1-sol" }
 const SOL_61_FAST: FakeModel = { provider: "chatgpt-subscription", id: "gpt-6.1-sol-fast" }
 const SOL_FAST: FakeModel = { provider: "chatgpt-subscription", id: "gpt-6-sol-fast" }
-const ASTRA: FakeModel = { provider: "chatgpt-subscription", id: "gpt-6-astra" }
-const API_ASTRA: FakeModel = { provider: "openai", id: "gpt-6-astra" }
+const ASTRA: FakeModel = { provider: "chatgpt-subscription", id: "gpt-6.2-astra" }
+const API_ASTRA: FakeModel = { provider: "openai", id: "gpt-6.2-astra" }
 const UNRELATED: FakeModel = { provider: "example", id: "nothing-in-any-chain" }
-const SUBSCRIPTION_OPUS: FakeModel = { provider: "anthropic-subscription", id: "claude-opus-5-5" }
-const GATEWAY_OPUS: FakeModel = { provider: "opengateway", id: "anthropic/claude-opus-5-5" }
+const SUBSCRIPTION_OPUS: FakeModel = { provider: "anthropic-subscription", id: "claude-opus-5-6" }
+const GATEWAY_OPUS: FakeModel = { provider: "opengateway", id: "anthropic/claude-opus-5-6" }
 const CODING_KIMI: FakeModel = { provider: "kimi-coding", id: "kimi-k3.1-pro" }
+const FABLE_52: FakeModel = { provider: "anthropic", id: "claude-fable-5-2" }
 
 type FakeCredential = { readonly accounts?: readonly { readonly name: string }[]; readonly pinned?: string }
 type FakeGetAuth = (target: string | FakeModel, overrides?: { readonly slotName?: string }) => Promise<unknown>
@@ -228,10 +229,10 @@ describe("createModelProfileComponent", () => {
     expect(pi.entries).toHaveLength(1)
     expect(recordedOutcome(pi)).toMatchObject({
       customType: MODEL_PROFILE_APPLIED_TYPE,
-      details: { profile: "daily-normal", model: "anthropic/claude-opus-5-5", reasoning: "medium", skipped: [] },
+      details: { profile: "daily-normal", model: "anthropic/claude-opus-5-6", reasoning: "medium", skipped: [] },
     })
     expect(appliedContent(pi)).toContain('"daily-normal" (Daily · Normal)')
-    expect(appliedContent(pi)).toContain("anthropic/claude-opus-5-5 medium")
+    expect(appliedContent(pi)).toContain("anthropic/claude-opus-5-6 medium")
     expect(notices).toEqual([])
   })
 
@@ -269,15 +270,15 @@ describe("createModelProfileComponent", () => {
     expect(pi.sessionThinkingLevels).toEqual(["medium"])
   })
 
-  test("#given unset with GPT-6.1 Sol and GPT-6 Sol connected beside GLM #when the session starts #then Daily · Normal's GLM rung is applied", async () => {
-    const { pi, start } = harness({}, [SOL, SOL_61, GLM, UNRELATED])
+  test("#given unset with GPT-6.1 Sol and GPT-6 Sol connected beside Kimi #when the session starts #then Daily · Normal's Kimi rung is applied", async () => {
+    const { pi, start } = harness({}, [SOL, SOL_61, KIMI, UNRELATED])
 
     await start(STARTUP)
 
-    expect(pi.sessionModels).toEqual([GLM])
+    expect(pi.sessionModels).toEqual([KIMI])
     expect(pi.sessionThinkingLevels).toEqual(["max"])
     expect(recordedOutcome(pi)).toMatchObject({
-      details: { profile: "daily-normal", model: "zai/glm-5.3", reasoning: "max" },
+      details: { profile: "daily-normal", model: "moonshotai/kimi-k3.1-pro", reasoning: "max" },
     })
   })
 
@@ -295,17 +296,19 @@ describe("createModelProfileComponent", () => {
 
   // Migration contract (#10029): a saved `recommended` starts the unset default, logged once, never unknown.
   test("#given a saved retired recommended model_profile #when two sessions start #then each applies the unset default and the retirement is logged once", async () => {
-    const { pi, logs, start } = harness({ model_profile: "recommended" }, [SOL, SOL_61, GLM, UNRELATED])
+    const { pi, logs, start } = harness({ model_profile: "recommended" }, [SOL, SOL_61, KIMI, UNRELATED])
 
     await start(STARTUP, "session-1")
     await start(STARTUP, "session-2")
 
-    expect(pi.sessionModels).toEqual([GLM, GLM])
+    expect(pi.sessionModels).toEqual([KIMI, KIMI])
     expect(pi.entries.map((entry) => entry.customType)).toEqual([
       MODEL_PROFILE_APPLIED_TYPE,
       MODEL_PROFILE_APPLIED_TYPE,
     ])
-    expect(recordedOutcome(pi)).toMatchObject({ details: { profile: "daily-normal", model: "zai/glm-5.3" } })
+    expect(recordedOutcome(pi)).toMatchObject({
+      details: { profile: "daily-normal", model: "moonshotai/kimi-k3.1-pro" },
+    })
     expect(logs.filter((line) => line.includes('model_profile "recommended" is retired'))).toHaveLength(1)
   })
 
@@ -322,15 +325,15 @@ describe("createModelProfileComponent", () => {
     expect(logs.some((line) => line.includes("is retired"))).toBe(false)
   })
 
-  test("#given unset with only Copilot GPT-6 Sol and GLM #when the session starts #then Daily · Normal's GLM rung is applied", async () => {
-    const { pi, start } = harness({}, [SOL, GLM, UNRELATED])
+  test("#given unset with only Copilot GPT-6 Sol and Kimi #when the session starts #then Daily · Normal's Kimi rung is applied", async () => {
+    const { pi, start } = harness({}, [SOL, KIMI, UNRELATED])
 
     await start(STARTUP)
 
-    expect(pi.sessionModels).toEqual([GLM])
+    expect(pi.sessionModels).toEqual([KIMI])
     expect(pi.sessionThinkingLevels).toEqual(["max"])
     expect(recordedOutcome(pi)).toMatchObject({
-      details: { profile: "daily-normal", model: "zai/glm-5.3", reasoning: "max" },
+      details: { profile: "daily-normal", model: "moonshotai/kimi-k3.1-pro", reasoning: "max" },
     })
   })
 
@@ -366,26 +369,28 @@ describe("createModelProfileComponent", () => {
         profile: "daily-normal",
         model: "moonshotai/kimi-k3.1-pro",
         reasoning: "max",
-        skipped: ["anthropic-subscription/claude-opus-5-5"],
+        skipped: ["anthropic-subscription/claude-opus-5-6", "anthropic-subscription/claude-fable-5-2"],
       },
     })
     expect(appliedContent(pi)).toContain("moonshotai/kimi-k3.1-pro max")
-    expect(appliedContent(pi)).toContain("skipped: anthropic-subscription/claude-opus-5-5")
+    expect(appliedContent(pi)).toContain(
+      "skipped: anthropic-subscription/claude-opus-5-6, anthropic-subscription/claude-fable-5-2",
+    )
     expect(existsSync(join(agentDir, "settings.json"))).toBe(false)
   })
 
-  test("#given daily-heavy #when the session starts #then fable xhigh is applied", async () => {
+  test("#given daily-heavy #when the session starts #then opus xhigh is applied", async () => {
     const { pi, start } = harness({ model_profile: "daily-heavy" })
 
     await start(STARTUP)
 
-    expect(pi.sessionModels).toEqual([FABLE])
+    expect(pi.sessionModels).toEqual([OPUS])
     expect(pi.sessionThinkingLevels).toEqual(["xhigh"])
     expect(appliedContent(pi)).toContain('"daily-heavy" (Daily · Heavy)')
-    expect(appliedContent(pi)).toContain("anthropic/claude-fable-5-1 xhigh")
+    expect(appliedContent(pi)).toContain("anthropic/claude-opus-5-6 xhigh")
   })
 
-  test("#given geeky-normal with GPT-6 Astra beside the Sol tiers #when the session starts #then gpt-6-astra medium is applied", async () => {
+  test("#given geeky-normal with GPT-6.2 Astra beside the Sol tiers #when the session starts #then gpt-6.2-astra medium is applied", async () => {
     const { pi, start } = harness({ model_profile: "geeky-normal" }, [
       ASTRA,
       SOL_61,
@@ -398,11 +403,11 @@ describe("createModelProfileComponent", () => {
 
     expect(pi.sessionModels).toEqual([ASTRA])
     expect(pi.sessionThinkingLevels).toEqual(["medium"])
-    expect(appliedContent(pi)).toContain("chatgpt-subscription/gpt-6-astra medium")
+    expect(appliedContent(pi)).toContain("chatgpt-subscription/gpt-6.2-astra medium")
     expect(appliedContent(pi)).toContain("**NOT RECOMMENDED FOR WRITING OR EVERYDAY WORK.**")
   })
 
-  test("#given geeky-normal without GPT-6 Astra, with GPT-6.1 Sol Fast and GPT-6.1 Sol connected #when the session starts #then gpt-6.1-sol-fast medium is applied", async () => {
+  test("#given geeky-normal without GPT-6.2 Astra, with GPT-6.1 Sol Fast and GPT-6.1 Sol connected #when the session starts #then gpt-6.1-sol-fast medium is applied", async () => {
     const { pi, start } = harness({ model_profile: "geeky-normal" }, [SOL_61, SOL_61_FAST, SOL_56_COPILOT, UNRELATED])
 
     await start(STARTUP)
@@ -412,7 +417,7 @@ describe("createModelProfileComponent", () => {
     expect(appliedContent(pi)).toContain("chatgpt-subscription/gpt-6.1-sol-fast medium")
   })
 
-  test("#given geeky-normal with neither GPT-6 Astra nor the GPT-6.1 Sol Fast tier #when the session starts #then plain gpt-6.1-sol medium is applied", async () => {
+  test("#given geeky-normal with neither GPT-6.2 Astra nor the GPT-6.1 Sol Fast tier #when the session starts #then plain gpt-6.1-sol medium is applied", async () => {
     const { pi, start } = harness({ model_profile: "geeky-normal" }, [SOL_56_COPILOT, SOL_61, UNRELATED])
 
     await start(STARTUP)
@@ -439,11 +444,11 @@ describe("createModelProfileComponent", () => {
 
     expect(pi.sessionModels).toEqual([ASTRA])
     expect(pi.sessionThinkingLevels).toEqual(["high"])
-    expect(appliedContent(pi)).toContain("chatgpt-subscription/gpt-6-astra high")
+    expect(appliedContent(pi)).toContain("chatgpt-subscription/gpt-6.2-astra high")
   })
 
   test("#given a literal provider/model #when the session starts #then that pin is applied for the session", async () => {
-    const { pi, start } = harness({ model_profile: "anthropic/claude-opus-5-5" })
+    const { pi, start } = harness({ model_profile: "anthropic/claude-opus-5-6" })
 
     await start(STARTUP)
 
@@ -453,7 +458,7 @@ describe("createModelProfileComponent", () => {
     expect(recordedOutcome(pi)).toMatchObject({
       customType: MODEL_PROFILE_APPLIED_TYPE,
       content:
-        'OmO Native: model profile "anthropic/claude-opus-5-5" selected anthropic/claude-opus-5-5; mid-session fallback follows senpi\'s retry chains',
+        'OmO Native: model profile "anthropic/claude-opus-5-6" selected anthropic/claude-opus-5-6; mid-session fallback follows senpi\'s retry chains',
     })
   })
 
@@ -469,7 +474,7 @@ describe("createModelProfileComponent", () => {
     expect(notices).toEqual([{ message: appliedContent(pi), type: "warning" }])
     expect(appliedContent(pi)).toContain('"daily-normal" (Daily · Normal)')
     expect(appliedContent(pi)).toContain("model registry")
-    expect(appliedContent(pi)).toContain("anthropic-subscription/claude-opus-5-5")
+    expect(appliedContent(pi)).toContain("anthropic-subscription/claude-opus-5-6")
     expect(appliedContent(pi)).toContain("kimi-k3.1-pro")
     expect(appliedContent(pi).toLowerCase()).not.toContain("connected")
   })
@@ -631,24 +636,24 @@ describe("createModelProfileComponent", () => {
 
   test("#given unset and a stored Anthropic login whose refresh is rejected #when a desktop session starts #then the next rung with working credentials is applied and the notice points at provider settings", async () => {
     const probe = authProbe({ dead: ["anthropic"] })
-    const harnessed = harness({}, [OPUS, FABLE, GLM], probe.getAuth)
+    const harnessed = harness({}, [OPUS, FABLE, KIMI], probe.getAuth)
     const { pi, logs, start } = harnessed
 
     await start(STARTUP)
 
-    expect(pi.sessionModels).toEqual([GLM])
+    expect(pi.sessionModels).toEqual([KIMI])
     expect(pi.sessionThinkingLevels).toEqual(["max"])
-    expect(probe.calls).toEqual(["anthropic", "zai", "zai/glm-5.3"])
+    expect(probe.calls).toEqual(["anthropic", "moonshotai", "moonshotai/kimi-k3.1-pro"])
     expect(pi.entries).toHaveLength(1)
     expect(recordedOutcome(pi)).toMatchObject({ customType: MODEL_PROFILE_APPLIED_TYPE })
     const details = recordedOutcome(pi)?.["details"] as Record<string, unknown>
-    expect(details).toMatchObject({ profile: "daily-normal", model: "zai/glm-5.3", reasoning: "max" })
-    expect(details["authFailed"]).toEqual([{ provider: "anthropic", model: "claude-opus-5-5", reason: "refresh" }])
+    expect(details).toMatchObject({ profile: "daily-normal", model: "moonshotai/kimi-k3.1-pro", reasoning: "max" })
+    expect(details["authFailed"]).toEqual([{ provider: "anthropic", model: "claude-opus-5-6", reason: "refresh" }])
     expect(appliedContent(pi)).toContain("re-authenticate anthropic in Provider authentication settings")
     expect(appliedContent(pi)).not.toContain("/login")
     expect(appliedContent(pi)).not.toContain(PRIVATE_MARKER)
     expect(JSON.stringify(pi.entries[0])).not.toContain(PRIVATE_MARKER)
-    expect(logs.some((line) => line.startsWith("warn:") && line.includes("skipped anthropic/claude-opus-5-5"))).toBe(
+    expect(logs.some((line) => line.startsWith("warn:") && line.includes("skipped anthropic/claude-opus-5-6"))).toBe(
       true,
     )
     expect(logs.some((line) => line.includes(PRIVATE_MARKER))).toBe(false)
@@ -660,8 +665,8 @@ describe("createModelProfileComponent", () => {
   test("#given a resolved model the registry no longer finds #when the session starts #then the user is warned with the next step (#11365 review)", async () => {
     // The resolver saw the model as available, but the registry lookup that sets it returns nothing.
     const { pi, notices, start } = harness({}, [OPUS, FABLE, KIMI], undefined, undefined, undefined, [
-      "anthropic/claude-opus-5-5",
-      "anthropic-subscription/claude-opus-5-5",
+      "anthropic/claude-opus-5-6",
+      "anthropic-subscription/claude-opus-5-6",
     ])
 
     await start(STARTUP)
@@ -675,32 +680,32 @@ describe("createModelProfileComponent", () => {
 
   test("#given a rejected refresh #when a headless session starts #then the notice names the interactive login instead of a desktop setting", async () => {
     const probe = authProbe({ dead: ["anthropic"] })
-    const { pi, start } = harness({}, [OPUS, GLM], probe.getAuth)
+    const { pi, start } = harness({}, [OPUS, KIMI], probe.getAuth)
 
     await start(STARTUP, "session-print", "print")
 
-    expect(pi.sessionModels).toEqual([GLM])
+    expect(pi.sessionModels).toEqual([KIMI])
     expect(appliedContent(pi)).toContain("/login anthropic")
     expect(appliedContent(pi)).not.toContain("Provider authentication settings")
   })
 
   test("#given two distinct providers whose refreshes are rejected ahead of a healthy one #when the session starts #then both are skipped and the third is applied", async () => {
-    const probe = authProbe({ dead: ["anthropic", "moonshotai"] })
-    const { pi, start } = harness({}, [OPUS, KIMI, GLM], probe.getAuth)
+    const probe = authProbe({ dead: ["anthropic", "kimi-coding"] })
+    const { pi, start } = harness({}, [OPUS, CODING_KIMI, KIMI], probe.getAuth)
 
     await start(STARTUP)
 
-    expect(pi.sessionModels).toEqual([GLM])
-    expect(probe.calls).toEqual(["anthropic", "moonshotai", "zai", "zai/glm-5.3"])
+    expect(pi.sessionModels).toEqual([KIMI])
+    expect(probe.calls).toEqual(["anthropic", "kimi-coding", "moonshotai", "moonshotai/kimi-k3.1-pro"])
     expect(recordedOutcome(pi)?.["details"]).toMatchObject({
-      model: "zai/glm-5.3",
+      model: "moonshotai/kimi-k3.1-pro",
       authFailed: [
-        { provider: "anthropic", model: "claude-opus-5-5", reason: "refresh" },
-        { provider: "moonshotai", model: "kimi-k3.1-pro", reason: "refresh" },
+        { provider: "anthropic", model: "claude-opus-5-6", reason: "refresh" },
+        { provider: "kimi-coding", model: "kimi-k3.1-pro", reason: "refresh" },
       ],
     })
     expect(appliedContent(pi)).toContain("skipped anthropic:")
-    expect(appliedContent(pi)).toContain("skipped moonshotai:")
+    expect(appliedContent(pi)).toContain("skipped kimi-coding:")
   })
 
   test("#given every provider on the ladder fails to resolve credentials #when the session starts #then no model is applied and the notice lists each provider", async () => {
@@ -717,7 +722,7 @@ describe("createModelProfileComponent", () => {
     expect(recordedOutcome(pi)?.["details"]).toEqual({
       profile: "daily-normal",
       authFailed: [
-        { provider: "anthropic", model: "claude-opus-5-5", reason: "refresh" },
+        { provider: "anthropic", model: "claude-opus-5-6", reason: "refresh" },
         { provider: "moonshotai", model: "kimi-k3.1-pro", reason: "refresh" },
       ],
     })
@@ -727,19 +732,19 @@ describe("createModelProfileComponent", () => {
   })
 
   test("#given one model whose request configuration fails on a provider whose credentials resolve #when the session starts #then only that model is skipped and the lane's next rung is applied", async () => {
-    const probe = authProbe({ broken: ["anthropic/claude-opus-5-5"] })
-    const { pi, logs, start } = harness({}, [OPUS, FABLE, GLM], probe.getAuth)
+    const probe = authProbe({ broken: ["anthropic/claude-opus-5-6"] })
+    const { pi, logs, start } = harness({}, [OPUS, FABLE_52], probe.getAuth)
 
     await start(STARTUP)
 
-    expect(pi.sessionModels).toEqual([GLM])
-    expect(pi.sessionThinkingLevels).toEqual(["max"])
-    expect(probe.calls).toEqual(["anthropic", "anthropic/claude-opus-5-5", "zai", "zai/glm-5.3"])
+    expect(pi.sessionModels).toEqual([FABLE_52])
+    expect(pi.sessionThinkingLevels).toEqual(["medium"])
+    expect(probe.calls).toEqual(["anthropic", "anthropic/claude-opus-5-6", "anthropic", "anthropic/claude-fable-5-2"])
     expect(recordedOutcome(pi)?.["details"]).toMatchObject({
-      model: "zai/glm-5.3",
-      authFailed: [{ provider: "anthropic", model: "claude-opus-5-5", reason: "request" }],
+      model: "anthropic/claude-fable-5-2",
+      authFailed: [{ provider: "anthropic", model: "claude-opus-5-6", reason: "request" }],
     })
-    expect(appliedContent(pi)).toContain("skipped anthropic/claude-opus-5-5: its request configuration did not resolve")
+    expect(appliedContent(pi)).toContain("skipped anthropic/claude-opus-5-6: its request configuration did not resolve")
     expect(appliedContent(pi)).not.toContain("re-authenticate")
     expect(appliedContent(pi)).not.toContain(PRIVATE_MARKER)
     expect(logs.some((line) => line.includes(PRIVATE_MARKER))).toBe(false)
@@ -766,7 +771,7 @@ describe("createModelProfileComponent", () => {
     },
     {
       kind: "a transient refresh failure on the model probe",
-      custom: { targets: ["chatgpt-subscription/gpt-6-astra"], throws: refreshUnavailable },
+      custom: { targets: ["chatgpt-subscription/gpt-6.2-astra"], throws: refreshUnavailable },
       applied: ASTRA,
       authFailed: undefined,
     },
@@ -774,31 +779,31 @@ describe("createModelProfileComponent", () => {
       kind: "a refused refresh",
       custom: { targets: ["chatgpt-subscription"], throws: refreshRejected },
       applied: API_ASTRA,
-      authFailed: [{ provider: "chatgpt-subscription", model: "gpt-6-astra", reason: "refresh" }],
+      authFailed: [{ provider: "chatgpt-subscription", model: "gpt-6.2-astra", reason: "refresh" }],
     },
     {
       // The provider stays eligible, but the model-scope check still runs: a model whose own header
       // configuration fails would fail the first turn, so only that candidate is skipped.
       kind: "a transient refresh failure on the provider probe and a failing model header",
       custom: { targets: ["chatgpt-subscription"], throws: refreshUnavailable },
-      broken: ["chatgpt-subscription/gpt-6-astra"],
+      broken: ["chatgpt-subscription/gpt-6.2-astra"],
       applied: API_ASTRA,
-      authFailed: [{ provider: "chatgpt-subscription", model: "gpt-6-astra", reason: "request" }],
+      authFailed: [{ provider: "chatgpt-subscription", model: "gpt-6.2-astra", reason: "request" }],
     },
     {
       // The model probe re-runs the credential resolution after a transient provider probe; a
       // credentials-class failure there is provider-scope, not this model's request configuration.
       kind: "a transient refresh failure on the provider probe and a credentials failure on the model probe",
       custom: {
-        targets: ["chatgpt-subscription", "chatgpt-subscription/gpt-6-astra"],
+        targets: ["chatgpt-subscription", "chatgpt-subscription/gpt-6.2-astra"],
         throws: refreshUnavailable,
         modelThrows: credentialsFailed,
       },
       applied: API_ASTRA,
-      authFailed: [{ provider: "chatgpt-subscription", model: "gpt-6-astra", reason: "credentials" }],
+      authFailed: [{ provider: "chatgpt-subscription", model: "gpt-6.2-astra", reason: "credentials" }],
     },
   ])(
-    "#given geeky-normal with the subscription and the OpenAI API lane and $kind #when the session starts #then the expected lane serves GPT-6 Astra",
+    "#given geeky-normal with the subscription and the OpenAI API lane and $kind #when the session starts #then the expected lane serves GPT-6.2 Astra",
     async ({ custom, broken, applied, authFailed }) => {
       const probe = authProbe({ custom, broken })
       const { pi, start } = harness({ model_profile: "geeky-normal" }, [ASTRA, API_ASTRA], probe.getAuth)
@@ -816,10 +821,10 @@ describe("createModelProfileComponent", () => {
   // unresolved: a model probe that resolves the credential itself means the retry already succeeded.
   test.each([
     { probe: "provider probe only (the model probe's refresh succeeds)", targets: ["chatgpt-subscription"], lines: 0 },
-    { probe: "model probe", targets: ["chatgpt-subscription/gpt-6-astra"], lines: 1 },
+    { probe: "model probe", targets: ["chatgpt-subscription/gpt-6.2-astra"], lines: 1 },
     {
       probe: "provider and model probes",
-      targets: ["chatgpt-subscription", "chatgpt-subscription/gpt-6-astra"],
+      targets: ["chatgpt-subscription", "chatgpt-subscription/gpt-6.2-astra"],
       lines: 1,
     },
   ])(
@@ -832,7 +837,9 @@ describe("createModelProfileComponent", () => {
 
       // The diagnosable fingerprint is the contract (candidate + error class/code + transport code),
       // not the sentence around it; the raw message must not leak.
-      const kept = logs.filter((line) => line.startsWith("warn:") && line.includes("chatgpt-subscription/gpt-6-astra"))
+      const kept = logs.filter(
+        (line) => line.startsWith("warn:") && line.includes("chatgpt-subscription/gpt-6.2-astra"),
+      )
       expect(kept).toHaveLength(lines)
       for (const line of kept) {
         expect(line).toContain("OAuthRefreshUnavailableError/oauth")
@@ -844,35 +851,35 @@ describe("createModelProfileComponent", () => {
 
   test("#given a credential pool whose flat account is expired but a sibling account resolves #when the session starts #then the provider stays eligible through the healthy slot", async () => {
     const probe = authProbe({ deadSlots: ["anthropic@expired"] })
-    const { pi, start } = harness({}, [OPUS, GLM], probe.getAuth, {
+    const { pi, start } = harness({}, [OPUS, KIMI], probe.getAuth, {
       anthropic: { accounts: [{ name: "expired" }, { name: "healthy" }] },
     })
 
     await start(STARTUP)
 
     expect(pi.sessionModels).toEqual([OPUS])
-    expect(probe.calls).toEqual(["anthropic@expired", "anthropic@healthy", "anthropic/claude-opus-5-5@healthy"])
+    expect(probe.calls).toEqual(["anthropic@expired", "anthropic@healthy", "anthropic/claude-opus-5-6@healthy"])
     expect(recordedOutcome(pi)?.["details"]).not.toHaveProperty("authFailed")
   })
 
   test("#given a credential pool pinned to an account whose refresh is rejected #when the session starts #then only the pinned slot is probed and the provider is skipped", async () => {
     const probe = authProbe({ deadSlots: ["anthropic@expired"] })
-    const { pi, start } = harness({}, [OPUS, GLM], probe.getAuth, {
+    const { pi, start } = harness({}, [OPUS, KIMI], probe.getAuth, {
       anthropic: { accounts: [{ name: "healthy" }, { name: "expired" }], pinned: "expired" },
     })
 
     await start(STARTUP)
 
-    expect(pi.sessionModels).toEqual([GLM])
-    expect(probe.calls).toEqual(["anthropic@expired", "zai", "zai/glm-5.3"])
+    expect(pi.sessionModels).toEqual([KIMI])
+    expect(probe.calls).toEqual(["anthropic@expired", "moonshotai", "moonshotai/kimi-k3.1-pro"])
     expect(recordedOutcome(pi)?.["details"]).toMatchObject({
-      authFailed: [{ provider: "anthropic", model: "claude-opus-5-5", reason: "refresh" }],
+      authFailed: [{ provider: "anthropic", model: "claude-opus-5-6", reason: "refresh" }],
     })
   })
 
   test("#given a pool whose provider disables rotation in models.json #when the session starts #then only the flat credential is probed, as the engine would use it", async () => {
     const probe = authProbe({ dead: ["anthropic"] })
-    const { pi, agentDir, start } = harness({}, [OPUS, GLM], probe.getAuth, {
+    const { pi, agentDir, start } = harness({}, [OPUS, KIMI], probe.getAuth, {
       anthropic: { accounts: [{ name: "expired" }, { name: "healthy" }] },
     })
     writeFileSync(
@@ -882,34 +889,34 @@ describe("createModelProfileComponent", () => {
 
     await start(STARTUP)
 
-    expect(pi.sessionModels).toEqual([GLM])
-    expect(probe.calls).toEqual(["anthropic", "zai", "zai/glm-5.3"])
+    expect(pi.sessionModels).toEqual([KIMI])
+    expect(probe.calls).toEqual(["anthropic", "moonshotai", "moonshotai/kimi-k3.1-pro"])
     expect(recordedOutcome(pi)?.["details"]).toMatchObject({
-      authFailed: [{ provider: "anthropic", model: "claude-opus-5-5", reason: "refresh" }],
+      authFailed: [{ provider: "anthropic", model: "claude-opus-5-6", reason: "refresh" }],
     })
   })
 
   test("#given rotation disabled for a different provider #when the session starts #then this provider's pool still rotates onto its healthy account", async () => {
     const probe = authProbe({ deadSlots: ["anthropic@expired"] })
-    const { pi, agentDir, start } = harness({}, [OPUS, GLM], probe.getAuth, {
+    const { pi, agentDir, start } = harness({}, [OPUS, KIMI], probe.getAuth, {
       anthropic: { accounts: [{ name: "expired" }, { name: "healthy" }] },
     })
     writeFileSync(
       join(agentDir, "models.json"),
-      JSON.stringify({ providers: { zai: { credentials: { rotation: false } } } }),
+      JSON.stringify({ providers: { moonshotai: { credentials: { rotation: false } } } }),
     )
 
     await start(STARTUP)
 
     expect(pi.sessionModels).toEqual([OPUS])
-    expect(probe.calls).toEqual(["anthropic@expired", "anthropic@healthy", "anthropic/claude-opus-5-5@healthy"])
+    expect(probe.calls).toEqual(["anthropic@expired", "anthropic@healthy", "anthropic/claude-opus-5-6@healthy"])
   })
 
   test("#given a runtime API key set for a pooled provider #when the session starts #then rotation is off and only the flat credential is probed", async () => {
     const probe = authProbe({ dead: ["anthropic"] })
     const { pi, start } = harness(
       {},
-      [OPUS, GLM],
+      [OPUS, KIMI],
       probe.getAuth,
       { anthropic: { accounts: [{ name: "expired" }, { name: "healthy" }] } },
       ["anthropic"],
@@ -917,8 +924,8 @@ describe("createModelProfileComponent", () => {
 
     await start(STARTUP)
 
-    expect(pi.sessionModels).toEqual([GLM])
-    expect(probe.calls).toEqual(["anthropic", "zai", "zai/glm-5.3"])
+    expect(pi.sessionModels).toEqual([KIMI])
+    expect(probe.calls).toEqual(["anthropic", "moonshotai", "moonshotai/kimi-k3.1-pro"])
   })
 
   test("#given a lane whose first rung resolves credentials #when the session starts #then it is applied after one provider and one model probe", async () => {
@@ -927,15 +934,15 @@ describe("createModelProfileComponent", () => {
 
     await start(STARTUP)
 
-    expect(pi.sessionModels).toEqual([FABLE])
-    expect(probe.calls).toEqual(["anthropic", "anthropic/claude-fable-5-1"])
+    expect(pi.sessionModels).toEqual([OPUS])
+    expect(probe.calls).toEqual(["anthropic", "anthropic/claude-opus-5-6"])
     expect(recordedOutcome(pi)).toMatchObject({ customType: MODEL_PROFILE_APPLIED_TYPE })
     expect(recordedOutcome(pi)?.["details"]).not.toHaveProperty("authFailed")
   })
 
   test("#given a literal provider/model pin with failing credentials #when the session starts #then the pin is applied unprobed", async () => {
     const probe = authProbe({ dead: ["anthropic"] })
-    const { pi, start } = harness({ model_profile: "anthropic/claude-opus-5-5" }, [OPUS, GLM], probe.getAuth)
+    const { pi, start } = harness({ model_profile: "anthropic/claude-opus-5-6" }, [OPUS, KIMI], probe.getAuth)
 
     await start(STARTUP)
 
@@ -944,7 +951,7 @@ describe("createModelProfileComponent", () => {
   })
 
   test("#given a host whose registry exposes no model runtime #when the session starts #then the plain walk applies the first listed rung", async () => {
-    const { pi, start } = harness({}, [OPUS, GLM])
+    const { pi, start } = harness({}, [OPUS, KIMI])
 
     await start(STARTUP)
 
@@ -952,13 +959,13 @@ describe("createModelProfileComponent", () => {
     expect(recordedOutcome(pi)?.["details"]).not.toHaveProperty("authFailed")
   })
 
-  test("#given GLM-only registry and unset profile #when the session starts #then glm max is applied", async () => {
+  test("#given GLM-only registry and unset profile #when the session starts #then no lane resolves and the session model is kept (#13547)", async () => {
     const { pi, start } = harness({}, [GLM, UNRELATED])
 
     await start(STARTUP)
 
-    expect(pi.sessionModels).toEqual([GLM])
-    expect(pi.sessionThinkingLevels).toEqual(["max"])
+    expect(pi.sessionModels).toEqual([])
+    expect(recordedOutcome(pi)).toMatchObject({ customType: MODEL_PROFILE_UNAVAILABLE_TYPE })
   })
 
   test("#given other events #when they fire #then the component never touches the model", async () => {
@@ -986,7 +993,7 @@ describe("model profile diagnostics through the composed default logger", () => 
       const probe = authProbe({ dead: ["anthropic"], broken: ["zai/glm-5.3"] })
       const config: OmoConfig = {
         model_profile: "qa",
-        model_profiles: { qa: { models: ["anthropic/claude-opus-5-5", "zai/glm-5.3", "moonshotai/kimi-k3.1-pro"] } },
+        model_profiles: { qa: { models: ["anthropic/claude-opus-5-6", "zai/glm-5.3", "moonshotai/kimi-k3.1-pro"] } },
       }
       await composeOmoSenpiExtension([
         createModelProfileComponent({ loadConfig: () => ({ config, diagnostics: [], layers: [], sources: [] }) }),
@@ -1019,7 +1026,7 @@ describe("model profile diagnostics through the composed default logger", () => 
     const { pi, lines } = await captureComposedOutput(undefined)
 
     expect(pi.sessionModels).toEqual([KIMI])
-    expect(lines.some((line) => line.includes("skipped anthropic/claude-opus-5-5") && line.includes("refresh"))).toBe(
+    expect(lines.some((line) => line.includes("skipped anthropic/claude-opus-5-6") && line.includes("refresh"))).toBe(
       true,
     )
     expect(lines.some((line) => line.includes("skipped zai/glm-5.3") && line.includes("request"))).toBe(true)
@@ -1030,7 +1037,7 @@ describe("model profile diagnostics through the composed default logger", () => 
   test("#given OMO_DEBUG=1 #when the composed default logger reports the skipped candidates #then the detail line is present and still redacted", async () => {
     const { lines } = await captureComposedOutput("1")
 
-    expect(lines.some((line) => line.includes("skipped anthropic/claude-opus-5-5: ModelsError"))).toBe(true)
+    expect(lines.some((line) => line.includes("skipped anthropic/claude-opus-5-6: ModelsError"))).toBe(true)
     expect(
       lines.some((line) => line.includes("skipped zai/glm-5.3: Error") && line.includes("shell command: <redacted>")),
     ).toBe(true)

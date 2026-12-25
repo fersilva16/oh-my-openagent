@@ -13,6 +13,7 @@ import type { ManagedChildHandle } from "../child-handle"
 import { createTaskManager } from "../manager"
 import type { ChildPlanner, ManagedRunner, ManagedStartSpec, ManagerStartSpec } from "../types"
 import { categoryPlanner, makeHandle, type FakeHandle } from "./manager-fakes"
+import { ownedTaskState } from "../../store/__fixtures__/owned-task-state"
 
 const roots: string[] = []
 
@@ -82,6 +83,12 @@ export function tempGitRepo(): IsolationFixture {
   return { root, repoRoot, homeDir, projectDir }
 }
 
+export function addSubmodule(fixture: IsolationFixture, path: string): void {
+  const source = tempGitRepo().repoRoot
+  run(fixture.repoRoot, ["git", "-c", "protocol.file.allow=always", "submodule", "add", source, path])
+  run(fixture.repoRoot, ["git", "commit", "-m", "submodule"])
+}
+
 export type ChildEdit = { readonly path: string; readonly content: string }
 
 /** A runner whose child actually writes into the cwd it was launched with, which is the only way a
@@ -122,7 +129,7 @@ export function makeIsolationManager(options: {
   readonly store?: TaskRecordStore
 }) {
   const { fixture } = options
-  const store = options.store ?? createTaskRecordStore({ project_dir: fixture.projectDir })
+  const store = options.store ?? createTaskRecordStore(ownedTaskState(fixture.projectDir))
   const isolation = options.isolation ?? createIsolationRuntime({ homeDir: fixture.homeDir })
   const manager = createTaskManager({
     store,

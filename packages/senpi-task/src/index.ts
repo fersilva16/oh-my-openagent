@@ -110,6 +110,7 @@ export {
   formatStatusTarget,
   formatTargetIdentity,
   formatTargetWithModel,
+  formatTaskModel,
   taskIdentityLabel,
   toolCountSuffix,
 } from "./status-line"
@@ -130,6 +131,8 @@ export {
 } from "./progress"
 export { createMinimalSenpiResourceLoader } from "./senpi/minimal-resource-loader"
 export type { MinimalSenpiResourceLoaderOptions } from "./senpi/minimal-resource-loader"
+export { recheckAfterCatalogRefresh, refreshableModelCatalog } from "./senpi/catalog-refresh"
+export type { CatalogRecheckInput, RefreshableModelCatalog } from "./senpi/catalog-refresh"
 export { readSettingsDefaultRoute, resolveExplicitTaskPin, splitModelDecorators } from "./senpi/explicit-pin"
 export type {
   ExplicitPinFailure,
@@ -172,13 +175,23 @@ export {
   resolveAvailableCategoryNames,
   resolveCategory,
 } from "./category"
+export { childModelScope, type ChildScopedModel } from "./child-model-scope"
 export { withoutExcludedFallbacks, withoutExcludedSelectors } from "./manager/exclude-fallbacks"
-export { withoutExcludedModels } from "./model-exclusion"
+export { withinAllowedProviders, withoutExcludedModels } from "./model-exclusion"
+export {
+  refuseChildWhenEngineCannotEnforce,
+  refuseLaunchOutsideAllowedProviders,
+  refuseCompactionWhenEngineCannotEnforce,
+  refuseUnlistedProviderRequest,
+  type EngineRefusalProbe,
+} from "./provider-request-gate"
+export { endpointHost, type ResolveRouteGateway, type TaskRoute } from "./manager/task-route"
 export { resolveTaskAgents } from "./agents/task-agents"
 export type {
   BuiltinCategoryDefinition,
   CategoryModelSelection,
   CategoryResolutionResult,
+  ModelSelectionSource,
   ResolvedChildSpec,
   SenpiModelPort,
   SenpiModelRegistryPort,
@@ -277,7 +290,6 @@ export {
   terminateRpcChild,
 } from "./runners"
 export { resolveInheritedExtensionList, selectPackageExtensionPaths } from "./runners/rpc/parent-extensions"
-export { createHostGenerationView } from "./runners/rpc-host/generation-view"
 export type { InheritedExtensions } from "./runners/rpc/parent-extensions"
 export type {
   ChildEventListener,
@@ -372,6 +384,8 @@ export type {
   TaskConcurrencyConfig,
   TaskManager,
   TaskManagerOptions,
+  OwnerResumeFence,
+  OwnerResumeVerdict,
   TrustedRespawnLaunch,
   TrustedRespawnLaunchResolver,
 } from "./manager"
@@ -423,6 +437,7 @@ export {
   buildCompletionMessage,
   completionMessageLines,
   createCompletionNotifier,
+  retryDelay,
   ASTRA_DAG_RUN_VERIFICATION_DIRECTIVE,
   ASTRA_DAG_VERIFICATION_DIRECTIVE,
   DAG_VERIFICATION_DIRECTIVE,
@@ -449,6 +464,7 @@ export type {
 } from "./completion"
 export {
   AgentLimitReached,
+  composeHostTaskLifecycle,
   createTaskLifecycle,
   getLifecycleDetachedRevivalRollback,
   getLifecycleReattachPorts,
@@ -463,6 +479,8 @@ export type {
   DestroyCause,
   DetachedRevivalRollbackResult,
   HostEndpointPort,
+  HostTaskLifecycleComposition,
+  HostTaskLifecycleCompositionInput,
   LifecycleDeps,
   LifecycleReattachPorts,
   ProcessSignaller,
