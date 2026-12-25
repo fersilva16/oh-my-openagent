@@ -28,8 +28,9 @@ export function resolveUserOmoConfigPath(env: OmoConfigEnv = process.env): strin
   return join(resolveUserOmoConfigDirectory(env), "omo.jsonc")
 }
 
+/** OMO_CONFIG_DIR moves the user's omo.jsonc alone; rules, the runtime and every other path stay in ~/.omo. */
 export function resolveUserOmoConfigDirectory(env: OmoConfigEnv = process.env): string {
-  return join(resolveHomeDir(env), ".omo")
+  return env.OMO_CONFIG_DIR || join(resolveHomeDir(env), ".omo")
 }
 
 function detectUserOmoJsonPath(env: OmoConfigEnv, fileSystem: OmoConfigReadFileSystem): string {

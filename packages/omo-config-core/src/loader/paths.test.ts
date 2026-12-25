@@ -34,6 +34,11 @@ describe("resolveUserOmoConfigDirectory", () => {
     expect(directory).toBe(join(homeDir, ".omo"))
   })
 
+  test("#given OMO_CONFIG_DIR #when resolving the user config directory #then it wins over ~/.omo, and an empty one does not", () => {
+    expect(resolveUserOmoConfigDirectory({ HOME: "/home/u", OMO_CONFIG_DIR: "/etc/omo" })).toBe("/etc/omo")
+    expect(resolveUserOmoConfigDirectory({ HOME: "/home/u", OMO_CONFIG_DIR: "" })).toBe(join("/home/u", ".omo"))
+  })
+
   test("#given XDG_CONFIG_HOME is set #when resolving the user config directory #then it is ignored in favour of ~/.omo", () => {
     // given
     const homeDir = makeHome()

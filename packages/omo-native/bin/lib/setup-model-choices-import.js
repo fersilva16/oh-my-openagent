@@ -54,9 +54,10 @@ function readTarget(path) {
 
 // The file omo-config-core's loader reads as the user layer (loader/paths.ts): omo.jsonc, else
 // omo.json; a new file is omo.jsonc.
-function omoTargetPath(home) {
-  const jsonc = join(home, ".omo", "omo.jsonc")
-  const json = join(home, ".omo", "omo.json")
+function omoTargetPath(home, env) {
+  const directory = env.OMO_CONFIG_DIR || join(home, ".omo")
+  const jsonc = join(directory, "omo.jsonc")
+  const json = join(directory, "omo.json")
   return existsSync(jsonc) || !existsSync(json) ? jsonc : json
 }
 
@@ -210,7 +211,7 @@ function writeTarget(target, items, report) {
  */
 export async function planModelChoices(stage) {
   const { home, env } = stage.runtime
-  const omo = readTarget(omoTargetPath(home))
+  const omo = readTarget(omoTargetPath(home, env))
   const raw = readModelChoices({ home, env, opencodeBlock: omo.document["[opencode]"] })
   const empty = { notices: raw.notices, present: false, items: [], dropped: [], pending: 0 }
   if (!hasModelChoices(raw)) return empty
