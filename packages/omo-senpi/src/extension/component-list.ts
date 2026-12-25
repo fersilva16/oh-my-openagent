@@ -17,7 +17,6 @@ import { createInitDeepAdvisorComponent } from "../components/init-deep-advisor"
 import { createLspComponent } from "../components/lsp"
 import { createMemoryComponent } from "../components/memory"
 import { createModelProfileComponent } from "../components/model-profile"
-import { createNativeBadgeComponent } from "../components/native-badge"
 import { createOnboardingComponent, createOnboardingScanComponent } from "../components/onboarding"
 import { createQuestionGatesComponent } from "../components/question-gates"
 import { createSkillCommandsComponent } from "../components/skill-commands"
@@ -38,13 +37,12 @@ export function createOmoSenpiComponents(taskComponent: OmoSenpiComponent): OmoS
     // After config-startup so configuration diagnostics print before the profile notice.
     createModelProfileComponent(),
     // Skill availability is resolved before the startup UI components run, and it stays
-    // outside the native-badge -> onboarding -> advisor adjacency that session-start
+    // outside the onboarding -> advisor adjacency that session-start
     // ordering pins (session-start-ordering.test.ts).
     createBundledSkillsComponent(),
     // Its input handler must run before every other omo input handler: it rewrites a bare
     // `/<bundled-skill>` into the `/skill:` form the later handlers and senpi's expansion read.
     createSkillCommandsComponent(),
-    createNativeBadgeComponent(),
     createOnboardingComponent(),
     createInitDeepAdvisorComponent(),
     createOnboardingScanComponent(),

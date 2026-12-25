@@ -24,17 +24,15 @@ afterEach(() => {
 })
 
 describe("session_start component ordering", () => {
-  test("#given the production component list #when startup handlers are ordered #then onboarding immediately precedes the advisor after native badge", () => {
+  test("#given the production component list #when startup handlers are ordered #then onboarding immediately precedes the advisor", () => {
     // given
     const names = omoSenpiComponents.map(({ name }) => name)
 
     // when
-    const nativeBadgeIndex = names.indexOf("native-badge")
     const onboardingIndex = names.indexOf("onboarding")
     const advisorIndex = names.indexOf("init-deep-advisor")
 
     // then
-    expect(onboardingIndex).toBe(nativeBadgeIndex + 1)
     expect(advisorIndex).toBe(onboardingIndex + 1)
     expect(onboardingIndex).toBeLessThan(advisorIndex)
   })
